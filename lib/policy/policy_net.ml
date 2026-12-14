@@ -251,6 +251,7 @@ let endpoint_of_uri uri =
     | None | Some "" -> Error (Error.make Error.Invalid ~message:"the URI names no host")
     | Some host -> normalise_host host
   in
+  let* _peer_name, _peer_ip = classify_host host in
   let* port = port_of_uri uri scheme in
   Ok { scheme; host; port = Some port }
 

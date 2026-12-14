@@ -348,6 +348,10 @@ let test_request_ceiling_and_pem_helpers () =
       Alcotest.(check string) "host" "api.example" ep.host;
       Alcotest.(check (option int)) "default https port" (Some 443) ep.port
   | Error err -> Alcotest.fail (Error.render err));
+  (match Policy.endpoint_of_uri (Uri.of_string ("https://" ^ String.make 64 'a' ^ "/x")) with
+  | Error err ->
+      Alcotest.(check kind_testable) "overlong label invalid" Error.Invalid (Error.kind err)
+  | Ok _ -> Alcotest.fail "overlong host label must fail");
   (match Policy.with_public_web ~sw ~net ~max_request_bytes:0 ~max_response_bytes:4096 () with
   | Error err ->
       Alcotest.(check kind_testable) "zero max_request_bytes" Error.Invalid (Error.kind err)
