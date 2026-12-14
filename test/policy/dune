@@ -1,0 +1,34 @@
+(test
+ (name test_error)
+ (libraries eio-policy alcotest))
+
+(test
+ (name test_event)
+ (libraries eio-policy alcotest))
+
+(test
+ (name test_no_forbidden_deps)
+ (deps
+  (glob_files ../../lib/policy/*.ml)
+  (glob_files ../../lib/policy/*.mli)
+  ../../lib/policy/dune)
+ (libraries alcotest))
+
+(test
+ (name test_authority_fs)
+ (libraries eio-policy eio eio_main unix alcotest))
+
+(test
+ (name test_authority_net)
+ (libraries
+  eio-policy
+  eio
+  eio_main
+  cohttp-eio
+  http
+  uri
+  ipaddr
+  ca-certs
+  cstruct
+  mirage-crypto-rng.unix
+  alcotest))

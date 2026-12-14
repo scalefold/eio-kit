@@ -1,0 +1,18 @@
+(library
+ (private_modules policy_fs controls_raw)
+ (name eio_policy)
+ (public_name eio-policy)
+ (libraries
+  eio
+  uri
+  http
+  cohttp-eio
+  ipaddr
+  domain-name
+  tls
+  tls-eio
+  x509
+  ca-certs
+  mirage-crypto-rng
+  cstruct
+  optint))
