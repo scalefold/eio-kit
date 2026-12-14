@@ -12,6 +12,7 @@
   tls
   tls-eio
   x509
+  ptime
   ca-certs
   mirage-crypto-rng
   cstruct

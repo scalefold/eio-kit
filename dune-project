@@ -42,6 +42,8 @@
    (>= 2.0))
   (x509
    (>= 1.0))
+  (ptime
+   (>= 1.0))
   (ca-certs
    (>= 1.0))
   (mirage-crypto-rng

@@ -74,6 +74,7 @@ type compiled_rules = {
 
 type 'tag confinement = {
   net : 'tag Eio.Net.t;
+  max_request_bytes : int;
   max_response_bytes : int;
   rules : compiled_rules;
   tls : Tls.Config.client option;
@@ -81,11 +82,12 @@ type 'tag confinement = {
 
 type t = T : 'tag confinement -> t
 
+let default_max_request_bytes = 65_536
+let max_configurable_request_bytes = 16_777_216
 let default_max_response_bytes = 262_144
 let max_configurable_response_bytes = 16_777_216
 let default_operation_timeout_seconds = 15.
 
-let max_request_bytes = 65_536
 let max_request_headers = 64
 let max_request_header_bytes = 8_192
 
@@ -224,7 +226,7 @@ let compile_endpoints endpoints =
   walk Destination_set.empty endpoints
 
 let scheme_of_uri uri =
-  match Uri.scheme uri with
+  match Option.map String.lowercase_ascii (Uri.scheme uri) with
   | Some "http" -> Ok `Http
   | Some "https" -> Ok `Https
   | Some other ->
@@ -408,6 +410,10 @@ let classify exn =
       Error
         (Error.make ~retryable:false Error.Failed
            ~message:"the TLS handshake failed — the certificate was not trusted for that endpoint")
+  | End_of_file ->
+      Error
+        (Error.make ~retryable:true Error.Failed
+           ~message:"the endpoint closed the connection unexpectedly")
   (* cohttp-eio raises [Failure] with peer-controlled text on malformed responses; never echo it. *)
   | Failure _ | Invalid_argument _ ->
       Error
@@ -556,7 +562,7 @@ let prepare_headers (request : request) =
     in
     walk headers
 
-let prepare_body (request : request) =
+let prepare_body ~max_request_bytes (request : request) =
   match request.body with
   | None -> Ok None
   | Some body when String.length body > max_request_bytes ->
@@ -650,7 +656,7 @@ let send_raw (t : 'tag confinement) ~destination ?max_response_bytes request vet
     | Some requested -> min t.max_response_bytes requested
   in
   let* headers = prepare_headers request in
-  let* body = prepare_body request in
+  let* body = prepare_body ~max_request_bytes:t.max_request_bytes request in
   let uri = canonical_uri request.uri destination in
   Eio.Switch.run (fun sw ->
       let client =
@@ -808,6 +814,38 @@ let tls_config ?tls () =
            ~message:("the TLS client configuration was rejected (" ^ Error.sanitize message ^ ")"))
   | Ok config -> Ok config
 
+let authenticator_of_pem ~clock pem =
+  match X509.Certificate.decode_pem_multiple pem with
+  | Error (`Msg message) ->
+      Error (Error.make Error.Invalid ~message:("CA certificate PEM: " ^ Error.sanitize message))
+  | Ok [] -> Error (Error.make Error.Invalid ~message:"CA certificate PEM contains no certificates")
+  | Ok certs ->
+      let time () = Ptime.of_float_s (Eio.Time.now clock) in
+      Ok (X509.Authenticator.chain_of_trust ~time certs)
+
+let own_cert_of_pem ~cert_pem ~key_pem =
+  match X509.Certificate.decode_pem_multiple cert_pem with
+  | Error (`Msg message) ->
+      Error
+        (Error.make Error.Invalid ~message:("client certificate PEM: " ^ Error.sanitize message))
+  | Ok [] ->
+      Error (Error.make Error.Invalid ~message:"client certificate PEM contains no certificates")
+  | Ok certs -> (
+      match X509.Private_key.decode_pem key_pem with
+      | Error (`Msg message) ->
+          Error (Error.make Error.Invalid ~message:("client key PEM: " ^ Error.sanitize message))
+      | Ok key -> Ok (`Single (certs, key)))
+
+let request_ceiling max_request_bytes =
+  if max_request_bytes <= 0 then
+    Error (Error.make Error.Invalid ~message:"max_request_bytes must be a positive count of bytes")
+  else if max_request_bytes > max_configurable_request_bytes then
+    Error
+      (Error.make Error.Invalid
+         ~message:
+           (Printf.sprintf "max_request_bytes is at most %d bytes" max_configurable_request_bytes))
+  else Ok max_request_bytes
+
 let response_ceiling max_response_bytes =
   if max_response_bytes <= 0 then
     Error (Error.make Error.Invalid ~message:"max_response_bytes must be a positive count of bytes")
@@ -846,7 +884,9 @@ let compile_rules (r : rules) =
         deny_cidrs = r.deny_cidrs;
       }
 
-let with_rules ~sw:_ ~net ?tls ~max_response_bytes rules =
+let with_rules ~sw:_ ~net ?tls ?(max_request_bytes = default_max_request_bytes) ~max_response_bytes
+    rules =
+  let* max_request_bytes = request_ceiling max_request_bytes in
   let* max_response_bytes = response_ceiling max_response_bytes in
   let* compiled = compile_rules rules in
   let wants_https =
@@ -862,9 +902,9 @@ let with_rules ~sw:_ ~net ?tls ~max_response_bytes rules =
       Ok (Some config)
     else Ok None
   in
-  Ok (T { net; max_response_bytes; rules = compiled; tls })
+  Ok (T { net; max_request_bytes; max_response_bytes; rules = compiled; tls })
 
-let with_endpoints ~sw ~net ?tls ~max_response_bytes endpoints =
+let with_endpoints ~sw ~net ?tls ?max_request_bytes ~max_response_bytes endpoints =
   if endpoints = [] then
     Error
       (Error.make Error.Invalid
@@ -873,12 +913,14 @@ let with_endpoints ~sw ~net ?tls ~max_response_bytes endpoints =
             nothing, which is a configuration mistake rather than a policy")
   else
     let rules = { (default_rules Deny_all) with allow_endpoints = endpoints } in
-    with_rules ~sw ~net ?tls ~max_response_bytes rules
+    with_rules ~sw ~net ?tls ?max_request_bytes ~max_response_bytes rules
 
-let with_public_web ~sw ~net ?tls ?(port_policy = Default_ports) ~max_response_bytes () =
+let with_public_web ~sw ~net ?tls ?(port_policy = Default_ports) ?max_request_bytes
+    ~max_response_bytes () =
   let rules = { (default_rules Public_web) with port_policy } in
-  with_rules ~sw ~net ?tls ~max_response_bytes rules
+  with_rules ~sw ~net ?tls ?max_request_bytes ~max_response_bytes rules
 
-let with_private_web ~sw ~net ?tls ?(port_policy = Default_ports) ~max_response_bytes () =
+let with_private_web ~sw ~net ?tls ?(port_policy = Default_ports) ?max_request_bytes
+    ~max_response_bytes () =
   let rules = { (default_rules Private_web) with port_policy } in
-  with_rules ~sw ~net ?tls ~max_response_bytes rules
+  with_rules ~sw ~net ?tls ?max_request_bytes ~max_response_bytes rules

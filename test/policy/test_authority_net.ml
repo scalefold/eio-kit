@@ -337,6 +337,58 @@ let test_stream_redirects_and_concurrency () =
         (fun () -> ignore (Authority.Net.request limited slow_req));
       Alcotest.(check int) "max_concurrent=1 serialized requests" 1 (Atomic.get max_seen))
 
+let test_request_ceiling_and_pem_helpers () =
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  let net, _queries, _connects = make_scripted_net ~dns:[ ("api.example", [ "93.184.216.34" ]) ] in
+  let clock = Eio.Stdenv.clock env in
+  (match Policy.endpoint_of_uri (Uri.of_string "HTTPS://api.example/v1") with
+  | Ok ep ->
+      Alcotest.(check bool) "uppercase scheme normalized" true (ep.scheme = `Https);
+      Alcotest.(check string) "host" "api.example" ep.host;
+      Alcotest.(check (option int)) "default https port" (Some 443) ep.port
+  | Error err -> Alcotest.fail (Error.render err));
+  (match Policy.with_public_web ~sw ~net ~max_request_bytes:0 ~max_response_bytes:4096 () with
+  | Error err ->
+      Alcotest.(check kind_testable) "zero max_request_bytes" Error.Invalid (Error.kind err)
+  | Ok _ -> Alcotest.fail "zero max_request_bytes must fail");
+  (match
+     Policy.with_public_web ~sw ~net
+       ~max_request_bytes:(Policy.max_configurable_request_bytes + 1)
+       ~max_response_bytes:4096 ()
+   with
+  | Error err ->
+      Alcotest.(check kind_testable) "over-max max_request_bytes" Error.Invalid (Error.kind err)
+  | Ok _ -> Alcotest.fail "over-max max_request_bytes must fail");
+  let small_grant =
+    Policy.with_public_web ~sw ~net ~max_request_bytes:16 ~max_response_bytes:4096 ()
+    |> Result.get_ok
+    |> Authority.Net.of_confinement ~mono_clock:(Eio.Stdenv.mono_clock env)
+  in
+  (match
+     Authority.Net.request small_grant
+       {
+         meth = `POST;
+         uri = Uri.of_string "http://api.example/upload";
+         headers = [];
+         body = Some (String.make 32 'x');
+       }
+   with
+  | Error err ->
+      Alcotest.(check kind_testable) "body over cap invalid" Error.Invalid (Error.kind err);
+      Alcotest.(check origin_testable) "body over cap local" Error.Local (Error.origin err);
+      Alcotest.(check bool) "body over cap not retryable" false (Error.is_retryable err)
+  | Ok _ -> Alcotest.fail "body over cap must be rejected");
+  (match Policy.authenticator_of_pem ~clock "not a pem" with
+  | Error err -> Alcotest.(check kind_testable) "invalid CA pem" Error.Invalid (Error.kind err)
+  | Ok _ -> Alcotest.fail "invalid CA pem must fail");
+  (match Policy.authenticator_of_pem ~clock "" with
+  | Error err -> Alcotest.(check kind_testable) "empty CA pem" Error.Invalid (Error.kind err)
+  | Ok _ -> Alcotest.fail "empty CA pem must fail");
+  match Policy.own_cert_of_pem ~cert_pem:"not a cert" ~key_pem:"not a key" with
+  | Error err -> Alcotest.(check kind_testable) "invalid client pem" Error.Invalid (Error.kind err)
+  | Ok _ -> Alcotest.fail "invalid client pem must fail"
+
 let () =
   Alcotest.run "eio-policy/net"
     [
@@ -346,5 +398,7 @@ let () =
           Alcotest.test_case "composable egress rules" `Quick test_composable_rules;
           Alcotest.test_case "streaming, redirects, and concurrency ceiling" `Quick
             test_stream_redirects_and_concurrency;
+          Alcotest.test_case "request ceiling and PEM helpers" `Quick
+            test_request_ceiling_and_pem_helpers;
         ] );
     ]

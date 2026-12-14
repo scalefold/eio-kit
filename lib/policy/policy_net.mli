@@ -67,7 +67,21 @@ type tls_options = {
     [certificates = Some _] presents client credentials for mTLS. Never mutates process-wide
     [SSL_CERT_FILE]. *)
 
+val authenticator_of_pem :
+  clock:_ Eio.Time.clock -> string -> (X509.Authenticator.t, Error.t) result
+(** [authenticator_of_pem ~clock pem] decodes one or more PEM-encoded X.509 CA certificates into an
+    [X509.Authenticator.t] using [clock] for validity checks. *)
+
+val own_cert_of_pem : cert_pem:string -> key_pem:string -> (Tls.Config.own_cert, Error.t) result
+(** [own_cert_of_pem ~cert_pem ~key_pem] decodes a PEM-encoded client certificate chain and private
+    key for mTLS. *)
+
 type t
+
+val default_max_request_bytes : int
+
+val max_configurable_request_bytes : int
+(** Maximum [max_request_bytes] accepted by grant constructors. *)
 
 val default_max_response_bytes : int
 
@@ -80,47 +94,51 @@ val with_rules :
   sw:Eio.Switch.t ->
   net:_ Eio.Net.t ->
   ?tls:tls_options ->
+  ?max_request_bytes:int ->
   max_response_bytes:int ->
   rules ->
   (t, Error.t) result
-(** [with_rules ~sw ~net ?tls ~max_response_bytes rules] compiles and validates a composable egress
-    policy. Precedence: [deny_hosts] and [deny_cidrs] always reject; [allow_cidrs] overrides [base]
-    for non-denied addresses; under [Deny_all], hosts must match [allow_endpoints] or [allow_hosts]
-    before any DNS lookup is attempted. *)
+(** [with_rules ~sw ~net ?tls ?max_request_bytes ~max_response_bytes rules] compiles and validates a
+    composable egress policy. Precedence: [deny_hosts] and [deny_cidrs] always reject; [allow_cidrs]
+    overrides [base] for non-denied addresses; under [Deny_all], hosts must match [allow_endpoints]
+    or [allow_hosts] before any DNS lookup is attempted. *)
 
 val with_endpoints :
   sw:Eio.Switch.t ->
   net:_ Eio.Net.t ->
   ?tls:tls_options ->
+  ?max_request_bytes:int ->
   max_response_bytes:int ->
   endpoint list ->
   (t, Error.t) result
-(** [with_endpoints ~sw ~net ?tls ~max_response_bytes endpoints] confines requests to an explicit
-    allowlist of (scheme, host, port) endpoints. *)
+(** [with_endpoints ~sw ~net ?tls ?max_request_bytes ~max_response_bytes endpoints] confines
+    requests to an explicit allowlist of (scheme, host, port) endpoints. *)
 
 val with_public_web :
   sw:Eio.Switch.t ->
   net:_ Eio.Net.t ->
   ?tls:tls_options ->
   ?port_policy:port_policy ->
+  ?max_request_bytes:int ->
   max_response_bytes:int ->
   unit ->
   (t, Error.t) result
-(** [with_public_web ~sw ~net ?tls ?port_policy ~max_response_bytes ()] confines outbound requests
-    to globally routable public addresses, rejecting private, loopback, multicast, and broadcast
-    ranges. *)
+(** [with_public_web ~sw ~net ?tls ?port_policy ?max_request_bytes ~max_response_bytes ()] confines
+    outbound requests to globally routable public addresses, rejecting private, loopback, multicast,
+    and broadcast ranges. *)
 
 val with_private_web :
   sw:Eio.Switch.t ->
   net:_ Eio.Net.t ->
   ?tls:tls_options ->
   ?port_policy:port_policy ->
+  ?max_request_bytes:int ->
   max_response_bytes:int ->
   unit ->
   (t, Error.t) result
-(** [with_private_web ~sw ~net ?tls ?port_policy ~max_response_bytes ()] confines outbound requests
-    allowing operator-approved intranet/private IP addresses while still rejecting multicast and
-    broadcast ranges. *)
+(** [with_private_web ~sw ~net ?tls ?port_policy ?max_request_bytes ~max_response_bytes ()] confines
+    outbound requests allowing operator-approved intranet/private IP addresses while still rejecting
+    multicast and broadcast ranges. *)
 
 val vet_public_host : net:_ Eio.Net.t -> host:string -> (unit, Error.t) result
 (** [vet_public_host ~net ~host] verifies via DNS that every resolved IP for [host] is globally

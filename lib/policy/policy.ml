@@ -12,6 +12,8 @@ type endpoint = Policy_net.endpoint = {
 }
 
 let endpoint_of_uri = Policy_net.endpoint_of_uri
+let default_max_request_bytes = Policy_net.default_max_request_bytes
+let max_configurable_request_bytes = Policy_net.max_configurable_request_bytes
 let default_max_response_bytes = Policy_net.default_max_response_bytes
 let max_configurable_response_bytes = Policy_net.max_configurable_response_bytes
 
@@ -42,6 +44,9 @@ type tls_options = Policy_net.tls_options = {
   authenticator : X509.Authenticator.t option;
   certificates : Tls.Config.own_cert option;
 }
+
+let authenticator_of_pem = Policy_net.authenticator_of_pem
+let own_cert_of_pem = Policy_net.own_cert_of_pem
 
 let with_rules = Policy_net.with_rules
 let with_endpoints = Policy_net.with_endpoints
