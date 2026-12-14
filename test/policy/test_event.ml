@@ -2,7 +2,8 @@ module Error = Eio_policy.Error
 module Event = Eio_policy.Event
 
 let renders_operation_and_outcome () =
-  Alcotest.(check string) "ok" "policy.read_file ok"
+  Alcotest.(check string)
+    "ok" "policy.read_file ok"
     (Event.render (Event.make ~operation:"read_file" Event.Ok));
   Alcotest.(check string)
     "denied" "policy.request failed:denied bytes=12"

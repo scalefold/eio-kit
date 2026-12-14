@@ -174,8 +174,7 @@ let normalise_host raw =
 let normalise_suffix raw =
   let trimmed = String.trim raw in
   let stripped =
-    if String.starts_with ~prefix:"*." trimmed then
-      String.sub trimmed 2 (String.length trimmed - 2)
+    if String.starts_with ~prefix:"*." trimmed then String.sub trimmed 2 (String.length trimmed - 2)
     else if String.starts_with ~prefix:"." trimmed then
       String.sub trimmed 1 (String.length trimmed - 1)
     else trimmed
@@ -402,8 +401,7 @@ let classify exn =
   | Eio.Io (Eio.Net.E (Eio.Net.Connection_failure _), _) ->
       Error (Error.make Error.Unavailable ~message:"the endpoint refused the connection")
   | Eio.Io (Eio.Net.E (Eio.Net.Connection_reset _), _) ->
-      Error
-        (Error.make ~retryable:true Error.Failed ~message:"the endpoint reset the connection")
+      Error (Error.make ~retryable:true Error.Failed ~message:"the endpoint reset the connection")
   | Eio.Io (Eio.Net.E Eio.Net.Invalid_option, _) ->
       Error (Error.make Error.Failed ~message:"the connection could not be set up")
   | Tls_eio.Tls_alert _ | Tls_eio.Tls_failure _ ->
@@ -717,9 +715,7 @@ let request_stream ~controls ?max_response_bytes (T t) request ~on_response =
 
 let header_ci name headers =
   let target = String.lowercase_ascii name in
-  List.find_map
-    (fun (k, v) -> if String.lowercase_ascii k = target then Some v else None)
-    headers
+  List.find_map (fun (k, v) -> if String.lowercase_ascii k = target then Some v else None) headers
 
 let origin_of_uri uri =
   match (scheme_of_uri uri, Uri.host uri) with
@@ -745,9 +741,7 @@ let next_redirect_request (current : request) ~status ~location =
     | Some a, Some b -> a = b
     | _ -> false
   in
-  let headers =
-    if same_origin then current.headers else strip_sensitive_headers current.headers
-  in
+  let headers = if same_origin then current.headers else strip_sensitive_headers current.headers in
   let meth, body =
     match (status, current.meth) with
     | 303, _ -> (`GET, None)
@@ -775,9 +769,7 @@ let request_following_redirects ~controls ?max_response_bytes ~max_redirects gra
                        ~message:
                          (Printf.sprintf "redirect chain exceeded max_redirects (%d)" max_redirects))
                 else
-                  let next_req =
-                    next_redirect_request req ~status:response.status ~location
-                  in
+                  let next_req = next_redirect_request req ~status:response.status ~location in
                   loop (hops + 1) next_req)
     in
     loop 0 initial_request

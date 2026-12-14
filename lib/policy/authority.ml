@@ -73,10 +73,7 @@ module Net = struct
     body : string;
   }
 
-  type response_head = Policy_net.response_head = {
-    status : int;
-    headers : (string * string) list;
-  }
+  type response_head = Policy_net.response_head = { status : int; headers : (string * string) list }
 
   let of_confinement ~mono_clock decision =
     Net

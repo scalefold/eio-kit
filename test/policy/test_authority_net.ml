@@ -71,7 +71,12 @@ let test_dns_pinning_and_ssrf () =
      try
        ignore
          (Authority.Net.request grant
-            { meth = `GET; uri = Uri.of_string "http://public.example/ok"; headers = []; body = None });
+            {
+              meth = `GET;
+              uri = Uri.of_string "http://public.example/ok";
+              headers = [];
+              body = None;
+            });
        `Returned
      with Simulated (`Tcp (ip, port)) -> `Dialed (ip, port)
    with
@@ -146,18 +151,15 @@ let test_composable_rules () =
          body = None;
        }
    with
-  | Error err -> Alcotest.(check kind_testable) "https-only denies http" Error.Denied (Error.kind err)
+  | Error err ->
+      Alcotest.(check kind_testable) "https-only denies http" Error.Denied (Error.kind err)
   | Ok _ -> Alcotest.fail "http must be denied");
   (match
      Authority.Net.request grant
-       {
-         meth = `GET;
-         uri = Uri.of_string "https://internal.example/";
-         headers = [];
-         body = None;
-       }
+       { meth = `GET; uri = Uri.of_string "https://internal.example/"; headers = []; body = None }
    with
-  | Error err -> Alcotest.(check kind_testable) "suffix does not match apex" Error.Denied (Error.kind err)
+  | Error err ->
+      Alcotest.(check kind_testable) "suffix does not match apex" Error.Denied (Error.kind err)
   | Ok _ -> Alcotest.fail "apex must not match Suffix");
   (match
      Authority.Net.request grant
@@ -180,7 +182,8 @@ let test_composable_rules () =
          body = None;
        }
    with
-  | Error err -> Alcotest.(check kind_testable) "deny_cidrs beats allow_cidrs" Error.Denied (Error.kind err)
+  | Error err ->
+      Alcotest.(check kind_testable) "deny_cidrs beats allow_cidrs" Error.Denied (Error.kind err)
   | Ok _ -> Alcotest.fail "deny_cidrs must beat allow_cidrs");
   match
     try
@@ -291,7 +294,8 @@ let test_stream_redirects_and_concurrency () =
            }
            ~on_response:(fun _head flow -> Eio.Buf_read.(take_all (of_flow flow ~max_size:64)))
        with
-      | Error err -> Alcotest.(check kind_testable) "stream cap denied" Error.Denied (Error.kind err)
+      | Error err ->
+          Alcotest.(check kind_testable) "stream cap denied" Error.Denied (Error.kind err)
       | Ok _ -> Alcotest.fail "stream cap must refuse");
       (match
          Authority.Net.request_following_redirects ~max_redirects:3 grant
@@ -305,8 +309,7 @@ let test_stream_redirects_and_concurrency () =
       | Ok resp ->
           Alcotest.(check int) "followed status" 200 resp.status;
           Alcotest.(check string) "followed body" "landed-b" resp.body;
-          Alcotest.(check (option string))
-            "Authorization stripped cross-origin" None !seen_auth_b
+          Alcotest.(check (option string)) "Authorization stripped cross-origin" None !seen_auth_b
       | Error err -> Alcotest.fail (Error.render err));
       (match
          Authority.Net.request_following_redirects ~max_redirects:2 grant

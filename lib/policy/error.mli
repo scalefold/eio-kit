@@ -1,6 +1,6 @@
 (** Sanitized, bounded failure values for policy-confined operations. Messages are collapsed into a
     single UTF-8 line (at most [max_message_bytes]) stripped of control characters, raw exceptions,
-    and headers, and classified by {!kind}, {!origin}, and {!is_retryable}. *)
+    and headers, and classified by {!val-kind}, {!val-origin}, and {!is_retryable}. *)
 
 type kind =
   | Denied  (** the operation is outside what the grant allows *)

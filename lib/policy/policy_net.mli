@@ -40,7 +40,9 @@ type host_pattern =
 type base_policy =
   | Deny_all  (** only hosts/endpoints matching [allow_endpoints] or [allow_hosts] are allowed *)
   | Public_web  (** globally routable unicast addresses outside the RFC 6890 special-use table *)
-  | Private_web  (** unicast addresses including private/loopback/link-local; rejects multicast and unspecified/broadcast *)
+  | Private_web
+      (** unicast addresses including private/loopback/link-local; rejects multicast and
+          unspecified/broadcast *)
 
 type rules = {
   base : base_policy;
@@ -137,7 +139,7 @@ val request_stream :
   request ->
   on_response:(response_head -> Eio.Flow.source_ty Eio.Resource.t -> 'a) ->
   ('a, Error.t) result
-(** Streaming variant of {!request}. The source passed to [on_response] is byte-capped at the
+(** Streaming variant of {!val-request}. The source passed to [on_response] is byte-capped at the
     effective response ceiling and valid only until [on_response] returns; exceeding the cap returns
     [Denied]. *)
 
@@ -148,7 +150,7 @@ val request_following_redirects :
   t ->
   request ->
   (response, Error.t) result
-(** Opt-in redirect follower built on {!request}. Re-vets every [Location] hop against the grant
+(** Opt-in redirect follower built on {!val-request}. Re-vets every [Location] hop against the grant
     policy, applies RFC 9110 method/body rewriting (303 -> GET; 301/302 POST -> GET; 307/308
-    preserve), and strips [Authorization], [Proxy-Authorization], and [Cookie] on cross-origin
-    hops. *)
+    preserve), and strips [Authorization], [Proxy-Authorization], and [Cookie] on cross-origin hops.
+*)

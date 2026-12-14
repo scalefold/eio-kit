@@ -11,20 +11,22 @@ let contains ~haystack ~needle =
   if m = 0 then true
   else
     let rec loop i =
-      if i + m > n then false
-      else if String.sub haystack i m = needle then true
-      else loop (i + 1)
+      if i + m > n then false else if String.sub haystack i m = needle then true else loop (i + 1)
     in
     loop 0
 
-let forbidden_in_dune =
-  [ "mcp-kit"; "yojson"; "eio_main"; "mirage-crypto-rng.unix"; "unix" ]
+let forbidden_in_dune = [ "mcp-kit"; "yojson"; "eio_main"; "mirage-crypto-rng.unix"; "unix" ]
 
 let forbidden_in_ocaml = [ "Mcp_kit"; "Yojson"; "Unix."; "Eio_main" ]
 
+let is_source_file name =
+  name = "dune" || Filename.check_suffix name ".ml" || Filename.check_suffix name ".mli"
+
 let check_policy_sources () =
   let dir = "../../lib/policy" in
-  let entries = Sys.readdir dir |> Array.to_list |> List.sort String.compare in
+  let entries =
+    Sys.readdir dir |> Array.to_list |> List.filter is_source_file |> List.sort String.compare
+  in
   Alcotest.(check bool) "found policy sources" true (List.length entries >= 10);
   List.iter
     (fun name ->
@@ -41,6 +43,5 @@ let check_policy_sources () =
 let () =
   Alcotest.run "eio-policy/deps"
     [
-      ( "boundary",
-        [ Alcotest.test_case "zero forbidden dependencies" `Quick check_policy_sources ] );
+      ("boundary", [ Alcotest.test_case "zero forbidden dependencies" `Quick check_policy_sources ]);
     ]
