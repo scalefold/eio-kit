@@ -60,10 +60,7 @@ module Net : sig
     body : string;
   }
 
-  type response_head = Policy_net.response_head = {
-    status : int;
-    headers : (string * string) list;
-  }
+  type response_head = Policy_net.response_head = { status : int; headers : (string * string) list }
 
   val of_confinement : mono_clock:_ Eio.Time.Mono.t -> Policy_net.t -> t
   (** [of_confinement ~mono_clock decision] wraps a network policy decision in a grant with default
@@ -80,16 +77,12 @@ module Net : sig
     request ->
     on_response:(response_head -> Eio.Flow.source_ty Eio.Resource.t -> 'a) ->
     ('a, Error.t) result
-  (** Streaming variant of {!request}. The source passed to [on_response] is byte-capped at the
+  (** Streaming variant of {!val-request}. The source passed to [on_response] is byte-capped at the
       effective ceiling and valid only while [on_response] executes. *)
 
   val request_following_redirects :
-    ?max_response_bytes:int ->
-    max_redirects:int ->
-    t ->
-    request ->
-    (response, Error.t) result
-  (** Opt-in redirect follower built on {!request}. Re-vets every [Location] hop and strips
+    ?max_response_bytes:int -> max_redirects:int -> t -> request -> (response, Error.t) result
+  (** Opt-in redirect follower built on {!val-request}. Re-vets every [Location] hop and strips
       [Authorization], [Proxy-Authorization], and [Cookie] on cross-origin hops. *)
 end
 

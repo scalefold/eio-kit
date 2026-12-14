@@ -4,6 +4,8 @@
 val default_max_read_bytes : int
 val default_max_write_bytes : int
 val default_max_entries : int
+val default_max_request_bytes : int
+val max_configurable_request_bytes : int
 val default_max_response_bytes : int
 val max_configurable_response_bytes : int
 
@@ -64,10 +66,18 @@ type tls_options = Policy_net.tls_options = {
   certificates : Tls.Config.own_cert option;
 }
 
+val authenticator_of_pem :
+  clock:_ Eio.Time.clock -> string -> (X509.Authenticator.t, Error.t) result
+(** See {!Policy_net.authenticator_of_pem}. *)
+
+val own_cert_of_pem : cert_pem:string -> key_pem:string -> (Tls.Config.own_cert, Error.t) result
+(** See {!Policy_net.own_cert_of_pem}. *)
+
 val with_rules :
   sw:Eio.Switch.t ->
   net:_ Eio.Net.t ->
   ?tls:tls_options ->
+  ?max_request_bytes:int ->
   max_response_bytes:int ->
   rules ->
   (Policy_net.t, Error.t) result
@@ -77,6 +87,7 @@ val with_endpoints :
   sw:Eio.Switch.t ->
   net:_ Eio.Net.t ->
   ?tls:tls_options ->
+  ?max_request_bytes:int ->
   max_response_bytes:int ->
   endpoint list ->
   (Policy_net.t, Error.t) result
@@ -87,6 +98,7 @@ val with_public_web :
   net:_ Eio.Net.t ->
   ?tls:tls_options ->
   ?port_policy:port_policy ->
+  ?max_request_bytes:int ->
   max_response_bytes:int ->
   unit ->
   (Policy_net.t, Error.t) result
@@ -97,6 +109,7 @@ val with_private_web :
   net:_ Eio.Net.t ->
   ?tls:tls_options ->
   ?port_policy:port_policy ->
+  ?max_request_bytes:int ->
   max_response_bytes:int ->
   unit ->
   (Policy_net.t, Error.t) result

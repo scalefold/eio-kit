@@ -1,7 +1,6 @@
 module Error = Eio_policy.Error
 
-let check_message what input expected =
-  Alcotest.(check string) what expected (Error.sanitize input)
+let check_message what input expected = Alcotest.(check string) what expected (Error.sanitize input)
 
 let one_line () =
   check_message "newlines collapse" "first\nsecond\rthird\tfourth" "first second third fourth";
@@ -64,9 +63,7 @@ let utf8_cut_is_never_mid_sequence () =
       let prefix = truncated_prefix sanitized in
       Alcotest.(check bool) "cut happened" true (String.length prefix < String.length text);
       Alcotest.(check bool) "valid UTF-8" true (is_valid_utf8 prefix);
-      Alcotest.(check bool)
-        "not a lead byte" false
-        (is_lead prefix.[String.length prefix - 1]);
+      Alcotest.(check bool) "not a lead byte" false (is_lead prefix.[String.length prefix - 1]);
       Alcotest.(check bool)
         "within cap" true
         (String.length sanitized <= Error.max_message_bytes + 3))
@@ -94,9 +91,7 @@ let classification_is_stable () =
       let error = Error.make kind ~message:"x" in
       Alcotest.(check string) name name (Error.kind_to_string (Error.kind error));
       Alcotest.(check string) "render" (name ^ ": x") (Error.render error);
-      Alcotest.(check string)
-        "origin" origin_name
-        (Error.origin_to_string (Error.origin error));
+      Alcotest.(check string) "origin" origin_name (Error.origin_to_string (Error.origin error));
       Alcotest.(check bool) "origin value" true (Error.origin error = expected_origin);
       Alcotest.(check bool) "retryable" expected_retryable (Error.is_retryable error))
     cases;

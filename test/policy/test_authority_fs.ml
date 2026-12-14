@@ -38,9 +38,7 @@ let with_rw_grant ?max_write_bytes name f =
   Eio_main.run @@ fun env ->
   Eio.Switch.run @@ fun sw ->
   let dir = Filename.concat root name in
-  match
-    Policy.with_written_root ?max_write_bytes ~sw ~parent:(Eio.Stdenv.fs env) dir
-  with
+  match Policy.with_written_root ?max_write_bytes ~sw ~parent:(Eio.Stdenv.fs env) dir with
   | Error error -> Alcotest.failf "with_written_root failed: %s" (Error.render error)
   | Ok confinement ->
       f (Authority.Fs.of_confinement ~mono_clock:(Eio.Stdenv.mono_clock env) confinement)
@@ -70,16 +68,19 @@ let test_reads_and_escapes () =
   | Ok _ -> Alcotest.fail "escape dir must fail");
   (match Authority.Fs.read_file grant "broken" with
   | Error error ->
-      Alcotest.(check kind_testable) "broken symlink unavailable" Error.Unavailable (Error.kind error)
+      Alcotest.(check kind_testable)
+        "broken symlink unavailable" Error.Unavailable (Error.kind error)
   | Ok _ -> Alcotest.fail "broken symlink must fail");
   match Authority.Fs.read_file grant "big.txt" with
-  | Error error -> Alcotest.(check kind_testable) "over ceiling denied" Error.Denied (Error.kind error)
+  | Error error ->
+      Alcotest.(check kind_testable) "over ceiling denied" Error.Denied (Error.kind error)
   | Ok _ -> Alcotest.fail "oversized file must fail"
 
 let test_list_range_and_stat () =
   with_ro_grant ~max_entries:2 @@ fun grant ->
   (match Authority.Fs.list_dir grant "notes" with
-  | Ok entries -> Alcotest.(check (list string)) "sorted listing" [ "answer.md"; "plain.txt" ] entries
+  | Ok entries ->
+      Alcotest.(check (list string)) "sorted listing" [ "answer.md"; "plain.txt" ] entries
   | Error error -> Alcotest.fail (Error.render error));
   (match Authority.Fs.list_dir ~max_entries:1 grant "notes" with
   | Error error ->
@@ -114,8 +115,7 @@ let test_writable_root_and_audit () =
   | Ok content -> Alcotest.(check string) "written content" "hello world" content
   | Error error -> Alcotest.fail (Error.render error));
   (match Authority.Fs.atomic_write rw ~path:"too-big.txt" ~contents:"01234567890123456789" with
-  | Error error ->
-      Alcotest.(check kind_testable) "write cap denied" Error.Denied (Error.kind error)
+  | Error error -> Alcotest.(check kind_testable) "write cap denied" Error.Denied (Error.kind error)
   | Ok () -> Alcotest.fail "oversized write must fail");
   (match Authority.Fs.unlink rw "hello.txt" with
   | Ok () -> ()

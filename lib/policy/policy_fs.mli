@@ -1,6 +1,6 @@
 (** Filesystem confinement record and bounded operations. Confinement uses [Eio.Path.open_subtree]
-    to prevent escapes via symlinks or [".."]. [t] is abstract and constructed only via
-    {!with_root} or {!with_written_root}. *)
+    to prevent escapes via symlinks or [".."]. [t] is abstract and constructed only via {!with_root}
+    or {!with_written_root}. *)
 
 type t
 

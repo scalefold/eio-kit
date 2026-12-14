@@ -74,6 +74,7 @@ type compiled_rules = {
 
 type 'tag confinement = {
   net : 'tag Eio.Net.t;
+  max_request_bytes : int;
   max_response_bytes : int;
   rules : compiled_rules;
   tls : Tls.Config.client option;
@@ -81,11 +82,12 @@ type 'tag confinement = {
 
 type t = T : 'tag confinement -> t
 
+let default_max_request_bytes = 65_536
+let max_configurable_request_bytes = 16_777_216
 let default_max_response_bytes = 262_144
 let max_configurable_response_bytes = 16_777_216
 let default_operation_timeout_seconds = 15.
 
-let max_request_bytes = 65_536
 let max_request_headers = 64
 let max_request_header_bytes = 8_192
 
@@ -174,8 +176,7 @@ let normalise_host raw =
 let normalise_suffix raw =
   let trimmed = String.trim raw in
   let stripped =
-    if String.starts_with ~prefix:"*." trimmed then
-      String.sub trimmed 2 (String.length trimmed - 2)
+    if String.starts_with ~prefix:"*." trimmed then String.sub trimmed 2 (String.length trimmed - 2)
     else if String.starts_with ~prefix:"." trimmed then
       String.sub trimmed 1 (String.length trimmed - 1)
     else trimmed
@@ -225,7 +226,7 @@ let compile_endpoints endpoints =
   walk Destination_set.empty endpoints
 
 let scheme_of_uri uri =
-  match Uri.scheme uri with
+  match Option.map String.lowercase_ascii (Uri.scheme uri) with
   | Some "http" -> Ok `Http
   | Some "https" -> Ok `Https
   | Some other ->
@@ -250,6 +251,7 @@ let endpoint_of_uri uri =
     | None | Some "" -> Error (Error.make Error.Invalid ~message:"the URI names no host")
     | Some host -> normalise_host host
   in
+  let* _peer_name, _peer_ip = classify_host host in
   let* port = port_of_uri uri scheme in
   Ok { scheme; host; port = Some port }
 
@@ -402,14 +404,17 @@ let classify exn =
   | Eio.Io (Eio.Net.E (Eio.Net.Connection_failure _), _) ->
       Error (Error.make Error.Unavailable ~message:"the endpoint refused the connection")
   | Eio.Io (Eio.Net.E (Eio.Net.Connection_reset _), _) ->
-      Error
-        (Error.make ~retryable:true Error.Failed ~message:"the endpoint reset the connection")
+      Error (Error.make ~retryable:true Error.Failed ~message:"the endpoint reset the connection")
   | Eio.Io (Eio.Net.E Eio.Net.Invalid_option, _) ->
       Error (Error.make Error.Failed ~message:"the connection could not be set up")
   | Tls_eio.Tls_alert _ | Tls_eio.Tls_failure _ ->
       Error
         (Error.make ~retryable:false Error.Failed
            ~message:"the TLS handshake failed — the certificate was not trusted for that endpoint")
+  | End_of_file ->
+      Error
+        (Error.make ~retryable:true Error.Failed
+           ~message:"the endpoint closed the connection unexpectedly")
   (* cohttp-eio raises [Failure] with peer-controlled text on malformed responses; never echo it. *)
   | Failure _ | Invalid_argument _ ->
       Error
@@ -558,7 +563,7 @@ let prepare_headers (request : request) =
     in
     walk headers
 
-let prepare_body (request : request) =
+let prepare_body ~max_request_bytes (request : request) =
   match request.body with
   | None -> Ok None
   | Some body when String.length body > max_request_bytes ->
@@ -652,7 +657,7 @@ let send_raw (t : 'tag confinement) ~destination ?max_response_bytes request vet
     | Some requested -> min t.max_response_bytes requested
   in
   let* headers = prepare_headers request in
-  let* body = prepare_body request in
+  let* body = prepare_body ~max_request_bytes:t.max_request_bytes request in
   let uri = canonical_uri request.uri destination in
   Eio.Switch.run (fun sw ->
       let client =
@@ -717,9 +722,7 @@ let request_stream ~controls ?max_response_bytes (T t) request ~on_response =
 
 let header_ci name headers =
   let target = String.lowercase_ascii name in
-  List.find_map
-    (fun (k, v) -> if String.lowercase_ascii k = target then Some v else None)
-    headers
+  List.find_map (fun (k, v) -> if String.lowercase_ascii k = target then Some v else None) headers
 
 let origin_of_uri uri =
   match (scheme_of_uri uri, Uri.host uri) with
@@ -745,9 +748,7 @@ let next_redirect_request (current : request) ~status ~location =
     | Some a, Some b -> a = b
     | _ -> false
   in
-  let headers =
-    if same_origin then current.headers else strip_sensitive_headers current.headers
-  in
+  let headers = if same_origin then current.headers else strip_sensitive_headers current.headers in
   let meth, body =
     match (status, current.meth) with
     | 303, _ -> (`GET, None)
@@ -775,9 +776,7 @@ let request_following_redirects ~controls ?max_response_bytes ~max_redirects gra
                        ~message:
                          (Printf.sprintf "redirect chain exceeded max_redirects (%d)" max_redirects))
                 else
-                  let next_req =
-                    next_redirect_request req ~status:response.status ~location
-                  in
+                  let next_req = next_redirect_request req ~status:response.status ~location in
                   loop (hops + 1) next_req)
     in
     loop 0 initial_request
@@ -815,6 +814,38 @@ let tls_config ?tls () =
         (Error.make Error.Failed
            ~message:("the TLS client configuration was rejected (" ^ Error.sanitize message ^ ")"))
   | Ok config -> Ok config
+
+let authenticator_of_pem ~clock pem =
+  match X509.Certificate.decode_pem_multiple pem with
+  | Error (`Msg message) ->
+      Error (Error.make Error.Invalid ~message:("CA certificate PEM: " ^ Error.sanitize message))
+  | Ok [] -> Error (Error.make Error.Invalid ~message:"CA certificate PEM contains no certificates")
+  | Ok certs ->
+      let time () = Ptime.of_float_s (Eio.Time.now clock) in
+      Ok (X509.Authenticator.chain_of_trust ~time certs)
+
+let own_cert_of_pem ~cert_pem ~key_pem =
+  match X509.Certificate.decode_pem_multiple cert_pem with
+  | Error (`Msg message) ->
+      Error
+        (Error.make Error.Invalid ~message:("client certificate PEM: " ^ Error.sanitize message))
+  | Ok [] ->
+      Error (Error.make Error.Invalid ~message:"client certificate PEM contains no certificates")
+  | Ok certs -> (
+      match X509.Private_key.decode_pem key_pem with
+      | Error (`Msg message) ->
+          Error (Error.make Error.Invalid ~message:("client key PEM: " ^ Error.sanitize message))
+      | Ok key -> Ok (`Single (certs, key)))
+
+let request_ceiling max_request_bytes =
+  if max_request_bytes <= 0 then
+    Error (Error.make Error.Invalid ~message:"max_request_bytes must be a positive count of bytes")
+  else if max_request_bytes > max_configurable_request_bytes then
+    Error
+      (Error.make Error.Invalid
+         ~message:
+           (Printf.sprintf "max_request_bytes is at most %d bytes" max_configurable_request_bytes))
+  else Ok max_request_bytes
 
 let response_ceiling max_response_bytes =
   if max_response_bytes <= 0 then
@@ -854,7 +885,9 @@ let compile_rules (r : rules) =
         deny_cidrs = r.deny_cidrs;
       }
 
-let with_rules ~sw:_ ~net ?tls ~max_response_bytes rules =
+let with_rules ~sw:_ ~net ?tls ?(max_request_bytes = default_max_request_bytes) ~max_response_bytes
+    rules =
+  let* max_request_bytes = request_ceiling max_request_bytes in
   let* max_response_bytes = response_ceiling max_response_bytes in
   let* compiled = compile_rules rules in
   let wants_https =
@@ -870,9 +903,9 @@ let with_rules ~sw:_ ~net ?tls ~max_response_bytes rules =
       Ok (Some config)
     else Ok None
   in
-  Ok (T { net; max_response_bytes; rules = compiled; tls })
+  Ok (T { net; max_request_bytes; max_response_bytes; rules = compiled; tls })
 
-let with_endpoints ~sw ~net ?tls ~max_response_bytes endpoints =
+let with_endpoints ~sw ~net ?tls ?max_request_bytes ~max_response_bytes endpoints =
   if endpoints = [] then
     Error
       (Error.make Error.Invalid
@@ -881,12 +914,14 @@ let with_endpoints ~sw ~net ?tls ~max_response_bytes endpoints =
             nothing, which is a configuration mistake rather than a policy")
   else
     let rules = { (default_rules Deny_all) with allow_endpoints = endpoints } in
-    with_rules ~sw ~net ?tls ~max_response_bytes rules
+    with_rules ~sw ~net ?tls ?max_request_bytes ~max_response_bytes rules
 
-let with_public_web ~sw ~net ?tls ?(port_policy = Default_ports) ~max_response_bytes () =
+let with_public_web ~sw ~net ?tls ?(port_policy = Default_ports) ?max_request_bytes
+    ~max_response_bytes () =
   let rules = { (default_rules Public_web) with port_policy } in
-  with_rules ~sw ~net ?tls ~max_response_bytes rules
+  with_rules ~sw ~net ?tls ?max_request_bytes ~max_response_bytes rules
 
-let with_private_web ~sw ~net ?tls ?(port_policy = Default_ports) ~max_response_bytes () =
+let with_private_web ~sw ~net ?tls ?(port_policy = Default_ports) ?max_request_bytes
+    ~max_response_bytes () =
   let rules = { (default_rules Private_web) with port_policy } in
-  with_rules ~sw ~net ?tls ~max_response_bytes rules
+  with_rules ~sw ~net ?tls ?max_request_bytes ~max_response_bytes rules
