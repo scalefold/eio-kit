@@ -30,3 +30,4 @@ dune build @doc
 - [doc/CAPABILITY.md](doc/CAPABILITY.md) — checkable promise rows anchored verbatim to the vision
 - [doc/SLICES.md](doc/SLICES.md) — vertical delivery slices and done-observations
 - [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md) — ecosystem survey, module map, and pinning workflow
+- [doc/CONSUMERS.md](doc/CONSUMERS.md) — consumer migration mappings (`seekwright`, `qa-bot`, `skill-server`) and planned package notes

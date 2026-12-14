@@ -129,3 +129,6 @@ pin-depends: [
   ["eio-policy.0.1.0" "git+https://github.com/leoschwarz/eio-kit.git#<commit>"]
 ]
 ```
+
+See `doc/CONSUMERS.md` for per-service migration mappings (`seekwright`,
+`qa-bot`, `skill-server`) and design notes for planned packages.
